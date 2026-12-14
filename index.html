@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Suresh residence 3D walkthrough</title>
+<meta name="claude:search" content="An interactive Three.js 3D walkthrough of a two-storey contemporary Kerala-style house built from its ground and first floor plans. The camera starts on the front elevation, then walks through every room on both floors, with play, scrub, room chips, a live floor-plan minimap, free orbit and a dollhouse cutaway. White render, black slate piers, dark glass gables, lawn and misty trees, like an architectural visualisation reel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f4f1ea;--dim:#b9b4aa;--panel:rgba(22,24,27,.78);--line:rgba(255,255,255,.12);--acc:#c99a6b;
+  --bar-h:120px;--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#16181b;color:var(--ink);font:15px/1.45 Jost,system-ui,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+header{position:fixed;top:calc(16px + var(--sat));left:calc(16px + var(--sal));right:280px;pointer-events:none}
+h1{margin:0;font-size:clamp(22px,3.2vw,34px);line-height:1.05;font-weight:600;text-shadow:0 1px 12px rgba(0,0,0,.35)}
+header p{margin:6px 0 0;color:#fff;opacity:.9;font-size:14px;text-shadow:0 1px 8px rgba(0,0,0,.5)}
+.panel{background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:12px}
+#mapbox{position:fixed;top:calc(16px + var(--sat));right:calc(16px + var(--sar));width:248px;padding:6px}
+#map{display:block;width:100%;height:210px}
+#cap{position:fixed;left:calc(16px + var(--sal));bottom:calc(var(--bar-h) + 28px + var(--sab));max-width:min(460px,calc(100% - 32px));padding:12px 16px}
+#cap-floor{color:var(--acc);font-weight:600;font-size:13px}
+#cap-title{font-size:26px;font-weight:600;line-height:1.1;margin-top:2px}
+#cap-sub{color:var(--dim);font-size:15px;margin-top:4px}
+/* control bar: transport (prev/play/next/timeline/speed) + options (mode, lens, quality, floors) + room chips.
+   Wide screens put transport and options side by side; narrower screens stack them and let the
+   options row scroll sideways instead of wrapping into extra rows. */
+#bar{position:fixed;left:calc(16px + var(--sal));right:calc(16px + var(--sar));bottom:calc(16px + var(--sab));padding:10px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}
+#chips{grid-column:1/-1}
+.row{display:flex;flex-wrap:nowrap;align-items:center;gap:8px}
+#opts{overflow-x:auto;scrollbar-width:none}
+#opts::-webkit-scrollbar{display:none}
+#opts>*{flex:none}
+button,select{font:inherit;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:0 14px;cursor:pointer}
+button:hover{background:rgba(255,255,255,.16)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.on{background:var(--acc);border-color:var(--acc);color:#1b1410}
+#play{min-width:84px;font-weight:600;background:var(--ink);color:#16181b}
+#scrub{flex:1 1 120px;min-width:90px;accent-color:var(--acc);height:40px}
+#time{font-variant-numeric:tabular-nums;color:var(--dim);font-size:14px;min-width:92px}
+.seg{display:flex;gap:4px}
+.lbl{color:var(--dim);font-size:13px}
+#chips{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;padding-bottom:2px}
+.chip{flex:none;min-height:34px;padding:0 12px;font-size:14px;scroll-snap-align:center}
+.chip small{opacity:.65;margin-left:6px;font-size:12px}
+#floors{display:none}
+body[data-mode=doll] #floors{display:flex}
+#loader{position:fixed;inset:0;display:grid;place-items:center;background:#16181b;z-index:9;transition:opacity .5s}
+#loader div{text-align:center}
+#loader b{display:block;font-size:30px;font-weight:600}
+#loader span{color:var(--dim)}
+body.ready #loader{opacity:0;pointer-events:none}
+/* tablets and small laptops: stack transport above options */
+@media(max-width:1099px){
+  #bar{grid-template-columns:minmax(0,1fr)}
+  header p{display:none}
+}
+/* phones in portrait: title and minimap share the top edge, caption sits just above the bar */
+@media(max-width:599px) and (orientation:portrait){
+  header{top:calc(10px + var(--sat));left:12px;right:150px}h1{font-size:20px}
+  #mapbox{top:calc(10px + var(--sat));right:10px;width:132px;padding:3px}#map{height:106px}
+  #bar{left:8px;right:8px;bottom:calc(8px + var(--sab));padding:8px;gap:6px}
+  button,select{min-height:38px;padding:0 10px;font-size:14px}
+  #play{min-width:66px}#time{display:none}
+  .chip{min-height:32px;padding:0 10px;font-size:13px}
+  #cap{left:8px;right:8px;max-width:none;bottom:calc(var(--bar-h) + 16px + var(--sab));padding:8px 12px}
+  #cap-title{font-size:19px}#cap-sub{font-size:13px}
+}
+/* phones in landscape: little height, so drop the title, move the caption to the top-left
+   and keep the bar to two slim rows (transport + options on one line, chips below) */
+@media(max-height:520px) and (orientation:landscape){
+  header{display:none}
+  #mapbox{top:calc(8px + var(--sat));right:calc(8px + var(--sar));width:150px;padding:3px}#map{height:92px}
+  #cap{top:calc(8px + var(--sat));bottom:auto;left:calc(8px + var(--sal));max-width:min(380px,calc(100% - 190px));padding:6px 10px}
+  #cap-title{font-size:17px}#cap-floor{font-size:11px}
+  #cap-sub{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #bar{left:calc(8px + var(--sal));right:calc(8px + var(--sar));bottom:calc(6px + var(--sab));padding:6px 8px;gap:6px 8px;grid-template-columns:minmax(0,1fr) minmax(0,auto)}
+  #opts{max-width:46vw}
+  button,select{min-height:34px;padding:0 10px;font-size:13px}
+  #play{min-width:60px}#time{display:none}#scrub{height:34px}
+  .chip{min-height:28px;padding:0 9px;font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){.chip{scroll-snap-align:none}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+</head>
+<body data-mode="tour">
+<div id="loader"><div><b>Suresh residence</b><span>Building the 3D model from the floor plans…</span></div></div>
+<div id="stage"></div>
+<header>
+  <h1>Suresh residence</h1>
+  <p>Two-storey home, 2114 + 1896 = 4010 sq ft. Modelled from the Nexora Builders ground and first floor plans.</p>
+</header>
+<div id="mapbox" class="panel"><canvas id="map" aria-label="Floor plan minimap with camera position"></canvas></div>
+<div id="cap" class="panel" aria-live="polite">
+  <div id="cap-floor">Exterior</div>
+  <div id="cap-title">Front elevation</div>
+  <div id="cap-sub">Loading…</div>
+</div>
+<div id="bar" class="panel">
+  <div class="row" id="transport">
+    <button id="prev" aria-label="Previous view">Prev</button>
+    <button id="play" aria-pressed="true">Pause</button>
+    <button id="next" aria-label="Next view">Next</button>
+    <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Tour timeline">
+    <span id="time">0:00</span>
+    <select id="speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+  </div>
+  <div class="row" id="opts">
+    <div class="seg" role="group" aria-label="View mode">
+      <button data-mode="tour" class="on">Tour</button><button data-mode="orbit">Orbit</button><button data-mode="doll">Dollhouse</button>
+    </div>
+    <div class="seg" id="lens" role="group" aria-label="Camera lens">
+      <button data-lens="pov" class="on" aria-pressed="true">Person POV</button><button data-lens="wide" aria-pressed="false">Wide lens</button>
+    </div>
+    <button id="quality" aria-pressed="true">Quality: High</button>
+    <div class="seg" id="floors" role="group" aria-label="Cutaway floor">
+      <button data-floor="gf">Ground</button><button data-floor="ff">First</button>
+    </div>
+  </div>
+  <div id="chips" aria-label="Rooms"></div>
+</div>
+<script type="module" src="src/main.js"></script>
+<script>addEventListener('error',e=>{const l=document.querySelector('#loader span');if(l&&!document.body.classList.contains('ready'))l.textContent='Could not start: '+(e.message||'script error')},true)</script>
+</body>
+</html>
